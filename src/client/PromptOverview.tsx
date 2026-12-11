@@ -47,7 +47,7 @@ const ASSISTANT_EVENT_TYPES = new Set(['assistant/message'])
 const EMPTY_PROMPTS: readonly PromptOverviewEntry[] = []
 const HISTORY_CACHE_LIMIT = 80
 const historyPromptCache = new Map<string, readonly PromptOverviewEntry[]>()
-const HISTORY_PAGE_MESSAGES = 200
+const HISTORY_PAGE_MESSAGES = 20
 const HISTORY_PAGE_LIMIT = 40
 const MIN_RAIL_HEIGHT = 44
 const MAX_RAIL_HEIGHT = 420
@@ -421,8 +421,13 @@ export function PromptOverview({ ctx, sessionId }: { ctx: Context; sessionId: st
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
   const [geometry, setGeometry] = useState<PromptGeometry | null>(null)
   const entriesRef = useRef<PromptOverviewEntry[]>([])
+  const requestVisit = useMemo(() => ({}), [sessionId])
+  const [requestedVisit, setRequestedVisit] = useState<object>()
 
-  // Pull the complete prompt index independently of ChatView's rendered page.
+  // Opening a conversation must not start a second full transcript walk.
+  // Native rows provide the initial rail; only pointer/keyboard intent on the
+  // rail asks for the unloaded prompt index. Keep the request session-keyed so
+  // switching away aborts the walk and cannot prefetch the next conversation.
   useEffect(() => {
     const controller = new AbortController()
     if (sessionId === undefined) {
@@ -431,6 +436,7 @@ export function PromptOverview({ ctx, sessionId }: { ctx: Context; sessionId: st
     }
     const cached = historyPromptCache.get(sessionId) ?? EMPTY_PROMPTS
     setHistoryIndex({ sessionId, entries: cached })
+    if (requestedVisit !== requestVisit) return () => { controller.abort() }
     void (async () => {
       const bySeq = new Map<number, SidebarHistoryEntry>()
       let beforeSeq: number | undefined
@@ -443,7 +449,13 @@ export function PromptOverview({ ctx, sessionId }: { ctx: Context; sessionId: st
           }, controller.signal)
           if (!response.result.ok) throw new Error(response.result.error.message)
           const value = response.result.value
+          if (controller.signal.aborted) return
           for (const entry of value.events) bySeq.set(entry.event.seq, entry)
+          // Publish each page rather than hiding all progress until the oldest
+          // page lands. Readers can use recent markers while older ones load.
+          const progressive = collectHistoryPromptEntries([...bySeq.values()])
+          cacheHistoryPrompts(sessionId, progressive)
+          setHistoryIndex({ sessionId, entries: historyPromptCache.get(sessionId) ?? EMPTY_PROMPTS })
           if (!value.hasMore || value.events.length === 0) break
           const seqs = value.events.map(entry => entry.event.seq).filter(Number.isFinite)
           if (seqs.length === 0) break
@@ -463,7 +475,7 @@ export function PromptOverview({ ctx, sessionId }: { ctx: Context; sessionId: st
       }
     })()
     return () => { controller.abort() }
-  }, [ctx, sessionId])
+  }, [ctx, sessionId, requestedVisit, requestVisit])
 
   useEffect(() => {
     if (sessionId === undefined) {
@@ -640,6 +652,8 @@ export function PromptOverview({ ctx, sessionId }: { ctx: Context; sessionId: st
     <nav
       className={css.overview}
       data-dsh-prompt-overview
+      onMouseEnter={() => { setRequestedVisit(requestVisit) }}
+      onFocus={() => { setRequestedVisit(requestVisit) }}
       aria-label={t('history')}
       style={{ left: geometry.left, top: geometry.top, height: geometry.height }}
     >
