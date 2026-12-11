@@ -48,7 +48,8 @@ const EMPTY_PROMPTS: readonly PromptOverviewEntry[] = []
 const HISTORY_CACHE_LIMIT = 80
 const historyPromptCache = new Map<string, readonly PromptOverviewEntry[]>()
 const HISTORY_PAGE_MESSAGES = 20
-const HISTORY_PAGE_LIMIT = 40
+// Keep the former 40 × 200-message index coverage with smaller demand pages.
+const HISTORY_PAGE_LIMIT = 400
 const MIN_RAIL_HEIGHT = 44
 const MAX_RAIL_HEIGHT = 420
 const RAIL_EDGE_INSET = 12
